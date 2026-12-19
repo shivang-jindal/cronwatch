@@ -133,7 +133,12 @@ export function createServer(options: ServerOptions): CronwatchServer {
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? "GET";
-    const url = new URL(req.url ?? "/", "http://localhost");
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://localhost");
+    } catch {
+      throw new HttpError(400, `malformed request URL: "${req.url ?? ""}"`);
+    }
     const path = url.pathname;
     const now = clock();
 

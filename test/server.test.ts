@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -38,6 +38,20 @@ async function startApp(t: TestContext, options: Omit<Partial<ServerOptions>, "s
 
 async function json<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
+}
+
+function rawGet(base: string, path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const { port } = new URL(base);
+    const socket = connect(Number(port), "127.0.0.1", () => {
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`);
+    });
+    let response = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk) => (response += chunk));
+    socket.on("end", () => resolve(response));
+    socket.on("error", reject);
+  });
 }
 
 async function createCheck(base: string, body: unknown = { name: "nightly backup", schedule: "0 3 * * *", grace: "15m" }): Promise<Response> {
@@ -167,6 +181,12 @@ test("unknown API routes answer with JSON 404", async (t) => {
   const response = await fetch(`${base}/api/nope`);
   assert.equal(response.status, 404);
   assert.match((await json<{ error: string }>(response)).error, /no route/);
+});
+
+test("a malformed request target answers 400 instead of 500", async (t) => {
+  const { base } = await startApp(t);
+  const response = await rawGet(base, "//[");
+  assert.match(response, /^HTTP\/1\.1 400/);
 });
 
 test("evaluate alerts once per occurrence, then again after a ping and a new miss", async (t) => {
