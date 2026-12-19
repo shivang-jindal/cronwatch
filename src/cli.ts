@@ -53,39 +53,56 @@ Register a check and print its id and ping URL.
   --grace DURATION how long after the expected run before it is missed (default 5m)
   --data DIR       state directory (default: $CRONWATCH_HOME or ~/.cronwatch)
   --base-url URL   base URL used when printing the ping URL (default http://127.0.0.1:4600)`,
-  list: `Usage: cronwatch list [--data DIR] [--json]
+  list: `Usage: cronwatch list [--data DIR] [--json] [--state STATE]
 
 Print every check with its state, last ping and next expected run.
 Exits 1 when at least one check is missed, 0 otherwise.
 
-  --data DIR  state directory (default: $CRONWATCH_HOME or ~/.cronwatch)
-  --json      print the check views as JSON`,
+  --data DIR   state directory (default: $CRONWATCH_HOME or ~/.cronwatch)
+  --json       print the check views as JSON
+  --state S    only print checks in state new, up, late or missed`,
   remove: `Usage: cronwatch remove <id> [--data DIR] [--yes]
 
 Delete a check. Without --yes it only prints what would be removed.
 
   --data DIR  state directory (default: $CRONWATCH_HOME or ~/.cronwatch)
   --yes       actually delete the check`,
-  next: `Usage: cronwatch next "<cron>" [--count 5] [--from ISO]
+  next: `Usage: cronwatch next "<cron>" [--count 5] [--from ISO] [--json]
 
 Explain a cron expression and print its next runs in local time.
 
   --count N  how many runs to print, 1-50 (default 5)
-  --from ISO start from this time instead of now (e.g. 2026-12-19T00:00:00Z)`,
+  --from ISO start from this time instead of now (e.g. 2026-12-19T00:00:00Z)
+  --json     print the explanation and runs as one JSON object`,
 };
 
 const COMMAND_SPECS: Record<string, ArgSpec> = {
   serve: { values: ["port", "host", "data", "webhook", "tick"] },
   add: { values: ["schedule", "grace", "data", "base-url"] },
-  list: { values: ["data"], booleans: ["json"] },
+  list: { values: ["data", "state"], booleans: ["json"] },
   remove: { values: ["data"], booleans: ["yes"] },
-  next: { values: ["count", "from"] },
+  next: { values: ["count", "from"], booleans: ["json"] },
 };
 
 function openStore(dataFlag: string | undefined): Store {
   const store = new Store(storePath(resolveDataDir(dataFlag)));
   store.load();
   return store;
+}
+
+function normalizeBaseUrl(raw: string | undefined): string {
+  const value = (raw ?? "http://127.0.0.1:4600").replace(/\/+$/, "");
+  if (!value) throw new UsageError("--base-url must not be empty");
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new UsageError(`--base-url must be an http(s) URL, got "${raw}"`);
+  }
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || !url.hostname) {
+    throw new UsageError(`--base-url must be an http(s) URL, got "${raw}"`);
+  }
+  return value;
 }
 
 async function runServe(parsed: ParsedArgs): Promise<number> {
@@ -157,13 +174,12 @@ function runAdd(parsed: ParsedArgs): number {
     throw new UsageError('add needs --schedule "<cron>" (e.g. --schedule "0 3 * * *")');
   }
   const graceSeconds = parseDuration(flagValue(parsed, "grace") ?? "5m");
+  const baseUrl = normalizeBaseUrl(flagValue(parsed, "base-url"));
   const now = new Date();
   const input = assertCheckFields({ name, schedule, graceSeconds }, now);
   const store = openStore(flagValue(parsed, "data"));
   const check = makeCheck(input, now);
   store.add(check);
-  const baseUrl = (flagValue(parsed, "base-url") ?? "http://127.0.0.1:4600").replace(/\/+$/, "");
-  if (!baseUrl) throw new UsageError("--base-url must not be empty");
   const [next] = nextRuns(parseCron(check.schedule), now, 1);
   console.log(`created check "${check.name}"`);
   console.log(`  id:    ${check.id}`);
@@ -175,12 +191,21 @@ function runAdd(parsed: ParsedArgs): number {
 function runList(parsed: ParsedArgs): number {
   const store = openStore(flagValue(parsed, "data"));
   const now = new Date();
-  const views = store.list().map((check) => checkView(check, now));
+  const allViews = store.list().map((check) => checkView(check, now));
+  const state = flagValue(parsed, "state");
+  if (state !== undefined && !["new", "up", "late", "missed"].includes(state)) {
+    throw new UsageError(`--state must be one of new, up, late or missed, got "${state}"`);
+  }
+  const views = state === undefined ? allViews : allViews.filter((view) => view.state === state);
 
   if (flagBool(parsed, "json")) {
     console.log(JSON.stringify(views, null, 2));
   } else if (views.length === 0) {
-    console.log('no checks yet - add one with: cronwatch add "nightly backup" --schedule "0 3 * * *"');
+    console.log(
+      allViews.length === 0
+        ? 'no checks yet - add one with: cronwatch add "nightly backup" --schedule "0 3 * * *"'
+        : `no checks in state "${state}"`,
+    );
   } else {
     const rows = views.map((view) => [
       view.state.toUpperCase(),
@@ -198,7 +223,7 @@ function runList(parsed: ParsedArgs): number {
     for (const row of rows) console.log(line(row));
   }
 
-  return views.some((view) => view.state === "missed") ? 1 : 0;
+  return allViews.some((view) => view.state === "missed") ? 1 : 0;
 }
 
 function runRemove(parsed: ParsedArgs): number {
@@ -236,14 +261,33 @@ function runNext(parsed: ParsedArgs): number {
 
   const schedule = parseCron(expression);
   const explanation = explainCron(schedule);
+  const runs = nextRuns(schedule, from, count);
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  if (flagBool(parsed, "json")) {
+    console.log(
+      JSON.stringify(
+        {
+          expression: expression.trim(),
+          summary: explanation.summary,
+          fields: explanation.fields,
+          timeZone,
+          from: from.toISOString(),
+          runs: runs.map((run) => ({ local: formatLocal(run), iso: run.toISOString() })),
+        },
+        null,
+        2,
+      ),
+    );
+    return runs.length === 0 ? 1 : 0;
+  }
+
   console.log(expression.trim());
   console.log(explanation.summary);
   console.log("");
   for (const field of explanation.fields) console.log(`  ${field.label.padEnd(14)}${field.text}`);
   console.log("");
 
-  const runs = nextRuns(schedule, from, count);
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (runs.length === 0) {
     console.log(`no runs within 8 years of ${formatLocal(from)} - is this expression possible?`);
     return 1;

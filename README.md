@@ -64,9 +64,9 @@ when one is configured, retried 3 times with exponential backoff (500 ms, 1 s).
 ```
 cronwatch serve  [--port 4600] [--host 127.0.0.1] [--data DIR] [--webhook URL] [--tick 30]
 cronwatch add    <name> --schedule "<cron>" [--grace 5m] [--data DIR] [--base-url URL]
-cronwatch list   [--data DIR] [--json]
+cronwatch list   [--data DIR] [--json] [--state STATE]
 cronwatch remove <id> [--data DIR] [--yes]
-cronwatch next   "<cron>" [--count 5] [--from ISO]
+cronwatch next   "<cron>" [--count 5] [--from ISO] [--json]
 ```
 
 - `serve` starts the HTTP server. `--host 0.0.0.0` accepts pings from other machines (there is
@@ -74,8 +74,10 @@ cronwatch next   "<cron>" [--count 5] [--from ISO]
 - `add` validates the expression, refuses schedules that can never run, and prints the id and
   ping URL.
 - `list` prints a table (or JSON with `--json`) and **exits 1 when a check is missed**, so it
-  works in scripts. `remove` is a dry run unless `--yes` is passed.
-- `next` explains an expression and prints upcoming runs in local time.
+  works in scripts. `--state new|up|late|missed` filters the printed rows without changing that
+  exit status. `remove` is a dry run unless `--yes` is passed.
+- `next` explains an expression and prints upcoming runs in local time. `--json` returns the
+  same explanation plus machine-readable `runs` (`local` and `iso`) for other tools.
 
 ```console
 $ cronwatch next "*/15 9-17 * * MON-FRI" --count 3
@@ -209,7 +211,7 @@ test/           node:test suites
 npm test          # or: node --test test/*.test.ts
 ```
 
-66 `node:test` cases: cron parser edge cases (leap days, impossible dates, day-of-month OR
+70 `node:test` cases: cron parser edge cases (leap days, impossible dates, day-of-month OR
 day-of-week, name ranges), the late/missed state machine with injected clocks, ping and CRUD
 endpoints against a real ephemeral HTTP server, JSON persistence and corruption handling, and
 webhook retries with injected fetch/sleep.

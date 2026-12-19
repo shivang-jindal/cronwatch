@@ -49,6 +49,60 @@ test("next rejects a malformed expression with exit 2", () => {
   assert.match(result.stderr, /invalid cron/);
 });
 
+test("add validates --base-url before writing a check", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cronwatch-cli-"));
+  try {
+    const env = { CRONWATCH_HOME: dir };
+    const add = run(["add", "bad url", "--schedule", "* * * * *", "--base-url", "not a url"], env);
+    assert.equal(add.status, 2);
+    assert.match(add.stderr, /base-url/);
+    const list = run(["list", "--json"], env);
+    assert.deepEqual(JSON.parse(list.stdout), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("next --json prints structured runs", () => {
+  const result = run(["next", "0 3 * * *", "--count", "3", "--json"]);
+  assert.equal(result.status, 0, result.stderr);
+  const body = JSON.parse(result.stdout) as {
+    expression: string;
+    summary: string;
+    fields: Array<{ label: string }>;
+    timeZone: string;
+    runs: Array<{ local: string; iso: string }>;
+  };
+  assert.equal(body.expression, "0 3 * * *");
+  assert.match(body.summary, /03:00/);
+  assert.equal(body.fields.length, 5);
+  assert.equal(typeof body.timeZone, "string");
+  assert.equal(body.runs.length, 3);
+  assert.ok(body.runs.every((entry) => !Number.isNaN(Date.parse(entry.iso))));
+});
+
+test("list --state filters the output and rejects unknown states", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cronwatch-cli-"));
+  try {
+    const env = { CRONWATCH_HOME: dir };
+    assert.equal(run(["add", "backup", "--schedule", "* * * * *"], env).status, 0);
+
+    const matching = run(["list", "--state", "new", "--json"], env);
+    assert.equal(matching.status, 0, matching.stderr);
+    assert.equal((JSON.parse(matching.stdout) as unknown[]).length, 1);
+
+    const none = run(["list", "--state", "missed", "--json"], env);
+    assert.equal(none.status, 0, none.stderr);
+    assert.deepEqual(JSON.parse(none.stdout), []);
+
+    const bad = run(["list", "--state", "sleeping"], env);
+    assert.equal(bad.status, 2);
+    assert.match(bad.stderr, /state/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("add, list --json and remove work together on a temp data dir", () => {
   const dir = mkdtempSync(join(tmpdir(), "cronwatch-cli-"));
   try {
