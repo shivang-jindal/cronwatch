@@ -79,6 +79,9 @@ export function validateCheckInput(input: unknown, now: Date): CheckInput {
   if (typeof record.name !== "string") throw new UsageError(`"name" is required and must be a string`);
   if (typeof record.schedule !== "string") throw new UsageError(`"schedule" is required and must be a cron string`);
   let graceSeconds = 300;
+  if (record.grace !== undefined && record.graceSeconds !== undefined) {
+    throw new UsageError(`provide only one of "grace" and "graceSeconds"`);
+  }
   if (record.grace !== undefined) {
     if (typeof record.grace !== "string") throw new UsageError(`"grace" must be a duration string like "15m"`);
     graceSeconds = parseDuration(record.grace);

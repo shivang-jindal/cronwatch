@@ -100,6 +100,10 @@ test("validateCheckInput rejects bad input with specific messages", () => {
   assert.throws(() => validateCheckInput({ name: "x", schedule: "0 0 31 2 *" }, now), /never runs/);
   assert.throws(() => validateCheckInput({ name: "x", schedule: "* * * * *", grace: "soon" }, now), /invalid duration/);
   assert.throws(() => validateCheckInput({ name: "x", schedule: "* * * * *", graceSeconds: -1 }, now), /graceSeconds/);
+  assert.throws(
+    () => validateCheckInput({ name: "x", schedule: "* * * * *", grace: "5m", graceSeconds: 60 }, now),
+    /only one of "grace" and "graceSeconds"/,
+  );
   assert.throws(() => validateCheckInput(null, now), /JSON object/);
 });
 
