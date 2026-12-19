@@ -1,0 +1,36 @@
+{
+  "name": "cronwatch",
+  "version": "0.1.0",
+  "description": "Self-hosted cron heartbeat monitor - ping from your jobs, get alerted when they stop running.",
+  "type": "module",
+  "bin": {
+    "cronwatch": "src/cli.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/cli.ts serve",
+    "test": "node --test test/*.test.ts"
+  },
+  "keywords": [
+    "cron",
+    "heartbeat",
+    "monitoring",
+    "healthchecks",
+    "dead-mans-switch",
+    "self-hosted",
+    "cli"
+  ],
+  "author": "Shivang Jindal",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shivang-jindal/cronwatch.git"
+  }
+}
