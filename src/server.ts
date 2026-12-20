@@ -2,6 +2,7 @@ import { createServer as createHttpServer, type IncomingMessage, type Server, ty
 import { Alerter, type AlertEvent } from "./alerts.ts";
 import { checkView, makeCheck, pendingAlert, validateCheckInput } from "./check.ts";
 import { CronwatchError, UsageError } from "./errors.ts";
+import { renderMetrics } from "./metrics.ts";
 import { renderStatusPage } from "./page.ts";
 import type { Store } from "./store.ts";
 
@@ -154,6 +155,19 @@ export function createServer(options: ServerOptions): CronwatchServer {
         origin,
       });
       return sendHtml(res, 200, html);
+    }
+
+    if (path === "/metrics") {
+      if (method !== "GET") throw new HttpError(405, `method ${method} is not allowed here (use GET)`, ["GET"]);
+      store.load();
+      const body = renderMetrics(store.list(), now);
+      res.writeHead(200, {
+        "content-type": "text/plain; version=0.0.4; charset=utf-8",
+        "content-length": Buffer.byteLength(body),
+        "x-content-type-options": "nosniff",
+      });
+      res.end(body);
+      return;
     }
 
     if (path === "/api/health") {

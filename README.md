@@ -111,6 +111,30 @@ semantics apply: when both day-of-month and day-of-week are restricted, a day ma
 | `GET` | `/api/checks/:id` | one check |
 | `DELETE` | `/api/checks/:id` | delete a check (`204`) |
 | `GET`/`POST` | `/ping/:id` | record a ping, answers `OK` |
+| `GET` | `/metrics` | Prometheus text exposition of every check |
+
+`/metrics` is made for a scrape config, not a browser:
+
+```
+# HELP cronwatch_check_up 1 when the check is up, 0 when it is new, late or missed
+# TYPE cronwatch_check_up gauge
+cronwatch_check_up{id="62e0...",name="nightly backup",state="up"} 1
+# HELP cronwatch_check_last_ping_timestamp_seconds Unix time of the last ping (no line when never pinged)
+# TYPE cronwatch_check_last_ping_timestamp_seconds gauge
+cronwatch_check_last_ping_timestamp_seconds{id="62e0..."} 1766158372.3
+# HELP cronwatch_check_overdue_seconds Seconds past the deadline for missed checks, 0 otherwise
+# TYPE cronwatch_check_overdue_seconds gauge
+cronwatch_check_overdue_seconds{id="62e0..."} 0
+# HELP cronwatch_checks Number of checks by state
+# TYPE cronwatch_checks gauge
+cronwatch_checks{state="new"} 0
+cronwatch_checks{state="up"} 1
+cronwatch_checks{state="late"} 0
+cronwatch_checks{state="missed"} 0
+```
+
+A `new` check (never pinged, first run still ahead) counts as `0` for
+`cronwatch_check_up`; its `state` label says why.
 
 ```bash
 # create - "grace" (duration string) or "graceSeconds" (number) is optional, default 5m
